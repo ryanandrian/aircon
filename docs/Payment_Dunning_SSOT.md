@@ -2,7 +2,7 @@
 
 Status: ACTIVE SSOT — iPaymu-only sandbox payment verified; production activation remains a merchant gate
 Last reviewed: 2026-09-18
-Updated: 2026-10-30 — alur pemulihan billing SUSPENDED (jalur bayar tidak lagi terblokir)
+Updated: 2026-11-08 — bukti live periode tagihan PT Ase 8 Nov 2026 (WA tagihan = TIDAK ADA; email saja)
 Application: https://airconet.id / https://app.airconet.id
 
 ## Authority and update rule
@@ -161,6 +161,77 @@ Kontak publik: `src/app/kontak/page.tsx` — alamat, telepon, email, jam kerja.
 - Live reconcile: protected `/api/cron/reconcile` returned `checkedSubscriptions=13`, `settled=3`.
 - Live database audit after reconcile: four Jaya Mandiri sandbox payments had `status=PAID`; genuinely unpaid/older records remained pending/expired according to their local history.
 - Latest deploy: VPS service active; `/` and `/login` HTTP 200.
+
+## Verified live evidence — PT Ase Dwimitra Mandiri, periode tagihan 8 November 2026
+Tanggal verifikasi: **2026-11-08** (Minggu). Sumber: probe read-only DB produksi +
+journal `aircon-dunning.service` di VPS + kode. PT Ase = **satu-satunya tenant asli
+berbayar** (Jaya Mandiri & tenant lain = demo/seed).
+
+FAKTA YANG DIBUKTI
+- Tagihan PT Ase: `nextDueDate` = **2026-11-08 04:29 WIB** (DB: 2026-11-07 21:29 UTC),
+  nominal Rp149.000 (Professional), periode berjalan 7 Okt – 7 Nov 2026.
+- Pembayaran terakhir: 7 Okt 2026 21:29 UTC, `PAID`, iPaymu trx `37876902`.
+  **Belum ada pembayaran baru** per 8 Nov → periode baru belum diaktifkan.
+- Status tenant & subscription per 8 Nov: **ACTIVE**. `markedForDeletionAt` null,
+  `suspendedAt` null, `lastDunningReminderAt` **null** (belum pernah ada WA dunning).
+- **Tidak ada WA platform untuk tagihan.** `subscription_due` tercatat sebagai
+  **EMAIL** saja (keputusan G5, 28 Okt 2026), penerima = e-mail OWNER tenant.
+  `MessageLog` PT Ase: **0** baris dunning (`tenant_dunning_*`) sepanjang masa langganan.
+- Yang terkirim ke PT Ase (WA, dari sesi tenant): `invoice_wa` (READ_CONFIRMED +
+  DELIVERED, 7 Nov), `SECURITY_NEW_LOGIN` (SENT, 7 Nov), `BOOKING_CONFIRM` (4 Nov).
+  Kesimpulan: **jalur WA tenant sehat** — yang tidak ada adalah WA *tagihan*.
+
+BUKTI KRONOLOGI (cron harian `aircon-dunning.timer` 01:00 WIB → `/api/cron/dunning`)
+| Cron (WIB) | `dunning.checked` | `platformNotify` | `platformDispatch` | Efek ke PT Ase |
+|---|---|---|---|---|
+| 7 Nov 01:00 | 0 | due:1, overdue:0 | sent:1 | email "jatuh tempo 8 November 2026" |
+| 8 Nov 01:00 | 0 | due:1, overdue:0 | sent:1 | email "jatuh tempo 8 November 2026" |
+
+- Email `subscription_due` terkirim **4× berturut-turut** (cron 5, 6, 7, 8 Nov 01:00 WIB),
+  semua `SENT` ke e-mail owner. Itu memang perilaku yang dirancang: jatuh tempo
+  dihitung dalam **hari kalender zona tenant** (`dayDifferenceInZone`), dan
+  `daysToDue ≤ 3` ⇒ hari ke-3, ke-2, ke-1, dan ke-0 sama-sama_triggered.
+- `dunning.checked = 0` pada 7 & 8 Nov karena filter `nextDueDate < now` belum
+  terpenuhi saat cron 01:00 berjalan — jatuh tempo PT Ase pukul **04:29 WIB**,
+  yaitu **setelah** cron. PT Ase belum dianggap telat saat cron pertama.
+
+KALENDER LANGSUNG (asumsi PT Ase tidak membayar tepat waktu)
+| Tanggal (WIB) | Hari telat | Yang terjadi jika belum bayar |
+|---|---|---|
+| 9 Nov 01:00 | 1 | status → **PAST_DUE** (masih bisa login & operar) |
+| 11 Nov 01:00 | 3 | **WA dunning** ke owner (milestone "3") + email `subscription_overdue` |
+| 15 Nov 01:00 | 7 | WA dunning (milestone "7") — masih `PAST_DUE`, masih bisa login |
+| 16 Nov 01:00 | 8 | **SUSPENDED** (`late > graceDaysBeforeSuspend=7`) → akses operasional diblokir |
+| 22 Nov / 8 Des | 14 / 30 | WA dunning (milestone "14" / "30") |
+| 16 Des 01:00 | 38 | ditandai hapus (`late > daysBeforeDelete=37`) → purge 17 Des |
+
+TIGA CATATAN PENTING UNTUK OPERATOR
+1. **Milestone "0" praktis tak pernah terkirim lewat dunning WA.** `runDunningCycle`
+   hanya memproses tenant dengan `nextDueDate < now`; jatuh tempo PT Ase 04:29 WIB,
+   sedangkan cron berjalan 01:00 WIB → saat cron pertama berjalan tenant belum
+   telat → yang terpicu adalah late=1, bukan late=0. Hari ke-0 tetap tercakup oleh
+   email `subscription_due`, jadi tak ada pesan yang hilang — tapi jangan
+   mengharapkan WA pada hari jatuh tempo.
+2. **Arahkan "login gagal" ke pembayaran dengan benar.** Tenant **tidak** langsung
+   diblokir di hari jatuh tempo. Blokir terjadi saat **SUSPENDED** (16 Nov untuk
+   PT Ase). Setelah itu: `getServerContext()` menolak (operasional tertutup),
+   tetapi `/app/langganan` tetap terbuka untuk OWNER (recovery), dan halaman login
+   menampilkan tombol "Buka Halaman Langganan" (`?error=suspended`). `CANCELLED`
+   (beda: keputusan admin) justru **tidak** bisa dibayar — hanya arah ke Kontak.
+3. **Tidak ada WA admin platform untuk tagihan, dan itu disengaja (G5).**
+   `Tenant.phone` PT Ase = `Tenant.waVerifiedPhone` (nomor owner yang sama), jadi
+   WA platform + WA dunning akan mendarat di nomor yang sama. Karena itu tagihan
+   ke owner = **email**, dan WA hanya dipakai untuk pesan **tenant → pelanggan**.
+
+PITFALL PEMBACAAN TIMESTAMP (menyebabkan kesimpulan salah)
+- Kolom `createdAt`/`sentAt`/`at` adalah **`timestamp without time zone`**, dan
+  nilainya diisi sebagai **UTC** (server DB `TimeZone = UTC`).
+- Driver `pg` membacanya sebagai **waktu lokal proses** (WIB) lalu mengonversi
+  ke UTC → hasil di Node **tampak 7 jam mundur**. Contoh: baris PlatformNotification
+  yang sebenarnya dikirim **8 Nov 01:00 WIB** terbaca `2026-11-07T11:00:11Z`.
+- Verifikasi silang yang benar: bandingkan dengan `journalctl -u aircon-dunning.service`
+  (WIB) atau baca kolom sebagai teks (`"createdAt"::text`) lalu tambah 7 jam.
+- Pola yang sama berlaku untuk `MessageLog.at` dan `Tenant.nextDueDate`.
 
 ## Remaining gates
 
