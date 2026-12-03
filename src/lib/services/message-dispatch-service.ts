@@ -118,6 +118,24 @@ export async function flushQueuedMessages(limit = 100): Promise<{ configured: bo
       await prisma.messageLog.update({ where: { id: m.id }, data: { status: "QUEUED", sendingAt: null, leaseExpiresAt: null } }).catch(() => {});
       deferred += 1;
       console.warn(`[dispatch] tahan message=${m.id} tenant=${m.tenantId} (${res.error}); menunggu slot`);
+    } else if (res.planLocked) {
+      // PAKET TIDAK BERHAK (Basic/TRIAL) — DITAHAN, bukan gagal.
+      //
+      // BUKAN kegagalan teknis dan BUKAN transient: mengulang tak akan pernah
+      // berhasil selama paketnya tidak berubah. Juga JANGAN dikembalikan ke
+      // QUEUED (akan berputar tiap tick, menyandera antrean). Status SUPPRESSED
+      // + alasan = satu-satunya representasi jujur: tak ada percobaan kirim,
+      // tak hilang diam-diam, terlihat operator (pola G28).
+      //
+      // Catatan penting: guard yang sama sudah mencegah pesan ini DIBUAT untuk
+      // tenant TRIAL (gatewaySend menolak sebelum antre). Cabang ini adalah
+      // jaring pengaman untuk baris yang terlanjur ADA saat paket diturunkan.
+      await prisma.messageLog.update({
+        where: { id: m.id },
+        data: { status: "SUPPRESSED", suppressedReason: `paket tanpa otomasi WA: ${res.error ?? "tidak berhak"}`, sendingAt: null, leaseExpiresAt: null },
+      }).catch(() => {});
+      skipped += 1;
+      console.warn(`[dispatch] tahan message=${m.id} tenant=${m.tenantId} (paket tanpa otomasi WA) — tidak dikirim ulang`);
     } else {
       await prisma.messageLog.update({ where: { id: m.id }, data: { status: "FAILED", sendingAt: null, leaseExpiresAt: null } }).catch(() => {});
       failed += 1;

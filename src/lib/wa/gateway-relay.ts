@@ -27,8 +27,51 @@ export async function isGatewayConfigured(): Promise<boolean> {
   return (await resolve()) !== null;
 }
 
-/** Kirim pesan WA via gateway. externalId = tenantId (jalur tenant → pelanggan, TAK BERUBAH). */
+/**
+ * Kirim pesan WA via gateway. externalId = tenantId (jalur tenant → pelanggan, TAK BERUBAH).
+ *
+ * ===========================================================================
+ * GUARD ENTITLEMENT PAKET — pintu tunggal SEMUA WA tenant → pelanggan.
+ *
+ * ATURAN PRODUK (2026-10-13): paket Basic (enum DB `TRIAL`) tidak memiliki hak
+ * menautkan nomor WA/otomasi WhatsApp. Pengingat tetap tersedia MANUAL lewat
+ * `wa.me` (WA milik admin sendiri) — jalur itu tidak melewati relay ini.
+ *
+ * KENAPA DI SINI (defect 2026-12-03): guard sempat hanya terpasang di halaman
+ * Pengaturan WA dan di invoice/kwitansi, tetapi TIDAK di jalur undang-staf.
+ * Akibatnya `ownerSendInviteWa` → gatewaySend membuat SESI di gateway untuk
+ * tiga tenant TRIAL (AC Depok Jaya, pt.jirly berkah teknik, PT KELUARGA UTAMA
+ * TEKNIK), menyisakan 7 job undangan tertahan + 3 entri sesi "qr" di /health.
+ *
+ * KENAPA BUKAN di `gatewaySendAs`: fungsi itu TRANSPORT MURNI (HTTP + guard
+ * anti-spam) dan dipakai jalur platform, yang tidak punya tenant untuk
+ * dievaluasi. Menaruh kebijakan berbasis DB di sana mengubah kontraknya dan
+ * memutus test transport (terbukti: 7 test merah). Batas yang benar:
+ *   - gatewaySendAs = transport (tidak mengenal tenant/paket);
+ *   - gatewaySend   = kebijakan tenant (fungsi ini).
+ *
+ * SUMBER SATU keputusan = `waAutomationEligibility` (PlanConfig.autoReminder),
+ * BUKAN daftar plan hardcode — sama dengan guard cron reminder & Pengaturan.
+ * ===========================================================================
+ */
 export async function gatewaySend(tenantId: string, toPhone: string, message: string, opts: { idempotencyKey?: string | null } = {}): Promise<GatewaySendResult> {
+  // Import DINAMIS: wa-identity-service mengimpor modul ini secara statis
+  // (gatewaySessionStatus/gatewayLogoutSession) → impor statis balik = siklus
+  // ESM. Pola sama dipakai invoice-service.
+  try {
+    const { waAutomationEligibility } = await import("@/lib/services/wa-identity-service");
+    const gate = await waAutomationEligibility(tenantId);
+    if (!gate.ok) {
+      console.warn(`[gateway-relay] TOLAK kirim: paket tanpa otomasi WA (tenant ${tenantId}, ke ${toPhone}) — pakai fallback wa.me`);
+      return { ok: false, planLocked: true, error: gate.error };
+    }
+  } catch (e) {
+    // Fail-closed TANPA melempar (kontrak fungsi ini selalu mengembalikan
+    // hasil). Bila hak paket tidak dapat dipastikan, jangan pakai nomor tenant.
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`[gateway-relay] gagal verifikasi hak paket tenant ${tenantId}: ${msg} — ditolak (fail-closed)`);
+    return { ok: false, error: "Tidak dapat memverifikasi hak paket WhatsApp. Coba lagi atau kirim manual." };
+  }
   return gatewaySendAs(tenantId, toPhone, message, opts);
 }
 
@@ -49,6 +92,13 @@ export type GatewaySendResult = {
   duplicate?: boolean;
   /** true = retryable transport/capacity condition; caller must keep queued */
   deferred?: boolean;
+  /**
+   * true = paket tenant TIDAK berhak atas otomasi WhatsApp (PlanConfig
+   * .autoReminder=false, mis. Basic/TRIAL). BUKAN kegagalan teknis: pemanggil
+   * wajib menawarkan fallback `wa.me` (aplikasi WhatsApp milik pengirim
+   * sendiri) — pola menu Pengingat. Lihat guard di gatewaySend.
+   */
+  planLocked?: boolean;
 };
 
 export async function gatewaySendAs(

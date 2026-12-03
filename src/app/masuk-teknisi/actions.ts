@@ -141,9 +141,17 @@ export async function ownerSendInviteWa(inviteId: string): Promise<
             }
           : res.deferred
             ? { result: "held", error: res.error ?? "ditahan sementara" }
-            : { result: "failed", error: res.error ?? "Gagal mengirim WA" },
+            : res.planLocked
+              ? { result: "held", error: res.error ?? "paket tanpa otomasi WhatsApp" }
+              : { result: "failed", error: res.error ?? "Gagal mengirim WA" },
     );
-    if (!res.ok) return { ok: false, error: res.error ?? "Gagal mengirim WA", fallback: true };
+    if (!res.ok) {
+      // `planLocked` = paket Basic/TRIAL tidak berhak memakai nomor tenant.
+      // UI sudah punya jalur cadangan wa.me (`fallback:true`) yang dipakai saat
+      // gateway belum tersambung — pakai jalur yang SAMA di sini supaya undangan
+      // tetap bisa dikirim dari WhatsApp milik owner (tidak jadi jalan buntu).
+      return { ok: false, error: res.error ?? "Gagal mengirim WA", fallback: true };
+    }
     return { ok: true, to: invite.phone };
   } catch (err) {
     if (err instanceof TechAuthError) return { ok: false, error: err.message };
