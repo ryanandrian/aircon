@@ -608,7 +608,7 @@ Setiap temuan dari `docs/GAP_ANALYSIS_NOTIFIKASI_SAAS_AIRCON.md` dipetakan ke fa
 | Notifikasi platform spam / batch flush | **DONE & LIVE** — `de22d48` + cron 4 Des | Backlog **26** baris → `SUPPRESSED`; **0** WA sesi `QUEUED`; tes 12/12 D59 |
 | Sesi gateway 4 produksi ready | **DONE & LIVE** | `/health` ready=4 |
 
-**Larangan operasional sampai D59 ditutup:** jangan flush manual `platformDispatch` untuk backlog `wa_disconnected`/`wa_connected` tanpa throttle/coalesce.
+**Operasional pasca-D59 (4 Des 2026):** kebijakan throttle/coalesce sudah di kode (`de22d48`); hindari flush manual massal — andalkan cron `platformDispatch`.
 
 - `updatedAt`: 2026-12-04 (WIB) — rekonsiliasi SSOT penuh.
 
