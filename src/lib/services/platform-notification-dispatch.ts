@@ -39,6 +39,14 @@ export async function dispatchPlatformNotifications(
     return { sent: 0, failed: 0, skipped: 0, stale: 0, held: true };
   }
 
+  if (onlyIds.length === 0) {
+    const { suppressObsoleteWaSessionQueue } = await import("@/lib/services/wa-session-notify-policy");
+    const suppressed = await suppressObsoleteWaSessionQueue();
+    if (suppressed > 0) {
+      console.info(`[platform-dispatch] D59: ${suppressed} antrean sesi usang → SUPPRESSED`);
+    }
+  }
+
   const queued = await prisma.platformNotification.findMany({
     where: onlyIds.length
       ? { id: { in: onlyIds }, status: "QUEUED" }
@@ -72,6 +80,8 @@ export async function dispatchPlatformNotifications(
 
   let sent = 0, failed = 0, skipped = 0;
   const stale = staleRows.length;
+  /** Maks 1 notifikasi WA transisi sesi per tenant per tick cron (cegah ledakan batch). */
+  const sessionWaSentForTenant = new Set<string>();
   for (const n of queued) {
     // Notifikasi MITRA (F4) = EMAIL saja. WA ke agen/reseller belum diizinkan:
     // belum ada consent + nomor WA terverifikasi. Baris WA mitra (tak pernah
@@ -85,6 +95,17 @@ export async function dispatchPlatformNotifications(
     // Channel belum siap → biarkan QUEUED (kirim nanti saat dikonfigurasi).
     if (n.channel === "WA" && !waOn) { skipped += 1; continue; }
     if (n.channel === "EMAIL" && !emailOn) { skipped += 1; continue; }
+
+    if (
+      n.channel === "WA" &&
+      n.tenantId &&
+      (n.templateKey === "wa_connected" || n.templateKey === "wa_disconnected")
+    ) {
+      if (sessionWaSentForTenant.has(n.tenantId)) {
+        skipped += 1;
+        continue;
+      }
+    }
 
     // Klaim (QUEUED → SENDING) atomik: cegah dobel kirim.
     const claim = await prisma.platformNotification.updateMany({
@@ -111,6 +132,13 @@ export async function dispatchPlatformNotifications(
         data: { status: "SENT", sentAt: new Date(), gatewayMessageId: res.messageId ?? null, error: null, sendingAt: null, leaseExpiresAt: null },
       }).catch(() => {});
       sent += 1;
+      if (
+        n.channel === "WA" &&
+        n.tenantId &&
+        (n.templateKey === "wa_connected" || n.templateKey === "wa_disconnected")
+      ) {
+        sessionWaSentForTenant.add(n.tenantId);
+      }
     } else if ("duplicate" in res && res.duplicate) {
       // ---------------------------------------------------------------------
       // 409 DUPLICATE = pesan identik SUDAH PERNAH terkirim (bukan kegagalan).

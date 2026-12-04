@@ -6,16 +6,22 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { tenantFindUnique, tenantUpdateMany, notifyPlatform, isAutoReminderPlan } = vi.hoisted(() => ({
-  tenantFindUnique: vi.fn(),
-  tenantUpdateMany: vi.fn(),
-  notifyPlatform: vi.fn(),
-  isAutoReminderPlan: vi.fn(),
-}));
+const { tenantFindUnique, tenantUpdateMany, notifyPlatform, isAutoReminderPlan, hasRecentDisconnectAlert } =
+  vi.hoisted(() => ({
+    tenantFindUnique: vi.fn(),
+    tenantUpdateMany: vi.fn(),
+    notifyPlatform: vi.fn(),
+    isAutoReminderPlan: vi.fn(),
+    hasRecentDisconnectAlert: vi.fn(),
+  }));
 vi.mock("@/lib/prisma", () => ({
   prisma: { tenant: { findUnique: tenantFindUnique, updateMany: tenantUpdateMany } },
 }));
 vi.mock("@/lib/services/platform-notification-service", () => ({ notifyPlatform, isAutoReminderPlan }));
+vi.mock("@/lib/services/wa-session-notify-policy", () => ({
+  hasRecentDisconnectAlert,
+  channelsForWaTransition: (key: string) => (key === "wa_disconnected" ? ["WA", "EMAIL"] : []),
+}));
 
 import { applyWaTransition, waStateFromEpoch } from "../src/lib/services/wa-transition-service";
 
@@ -38,6 +44,7 @@ describe("applyWaTransition — satu pesan per transisi, epoch paritas benar", (
     tenantUpdateMany.mockResolvedValue({ count: 1 });
     notifyPlatform.mockResolvedValue({ created: 1, skipped: [] });
     isAutoReminderPlan.mockResolvedValue(true);
+    hasRecentDisconnectAlert.mockResolvedValue(false);
   });
 
   it("dari tak diketahui → putus: epoch 1, satu pesan wa_disconnected", async () => {
@@ -59,11 +66,20 @@ describe("applyWaTransition — satu pesan per transisi, epoch paritas benar", (
     expect(waStateFromEpoch(2)).toBe("connected");
   });
 
-  it("putus → tersambung: epoch 2, pesan wa_connected", async () => {
+  it("putus → tersambung: epoch 2, tanpa spam platform (pemulihan)", async () => {
     tenantFindUnique.mockResolvedValue({ ...PAID_TENANT, waSessionEpoch: 1 });
     const r = await applyWaTransition("t-pro", "connected");
     expect(r).toMatchObject({ epoch: 2, changed: true });
-    expect(notifyPlatform).toHaveBeenCalledWith(expect.objectContaining({ templateKey: "wa_connected" }));
+    expect(notifyPlatform).not.toHaveBeenCalled();
+    expect(r.skipped).toContain("pemulihan");
+  });
+
+  it("putus dalam jendela cooldown: epoch naik, tanpa antre baru", async () => {
+    hasRecentDisconnectAlert.mockResolvedValue(true);
+    const r = await applyWaTransition("t-pro", "disconnected");
+    expect(r).toMatchObject({ epoch: 1, changed: true });
+    expect(notifyPlatform).not.toHaveBeenCalled();
+    expect(r.skipped).toContain("cooldown");
   });
 
   // Gateway memancarkan disconnected berulang → TIDAK boleh jadi banyak pesan.

@@ -94,10 +94,33 @@ export async function applyWaTransition(
   }
 
   const templateKey = state === "connected" ? "wa_connected" : "wa_disconnected";
+
+  // Pulih dari putus: cukup banner in-app / sesi hidup — jangan spam WA/email "sudah nyambung".
+  if (state === "connected") {
+    return { epoch: nextEpoch, changed: true, skipped: "pemulihan sesi tanpa notifikasi platform" };
+  }
+
+  const {
+    hasRecentDisconnectAlert,
+    channelsForWaTransition,
+  } = await import("@/lib/services/wa-session-notify-policy");
+  if (await hasRecentDisconnectAlert(tenantId)) {
+    return {
+      epoch: nextEpoch,
+      changed: true,
+      skipped: "cooldown pengingat putus aktif (epoch tetap tercatat)",
+    };
+  }
+  const channels = channelsForWaTransition("wa_disconnected");
+  if (channels.length === 0) {
+    return { epoch: nextEpoch, changed: true, skipped: "tidak ada kanal" };
+  }
+
   const { notifyPlatform } = await import("@/lib/services/platform-notification-service");
   await notifyPlatform({
     tenantId,
     templateKey,
+    channels,
     dedupeKey: `wa:${tenantId}:${state.toUpperCase()}:${nextEpoch}`,
   }).catch((err) => {
     // Pesan gagal ≠ state gagal. State tetap tercatat; operator bisa kirim ulang manual.
