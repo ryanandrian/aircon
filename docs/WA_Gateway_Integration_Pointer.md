@@ -4,6 +4,7 @@ Dokumen kanonik integrasi gateway berada di:
 
 - https://gw.lumite.biz.id/integration-guide.md
 - `docs/06_SSOT_Delivery_Callback_Contract_v2.md` di repository `lumite-gateway`
+- Insiden operasi 3–4 Des 2026: `../lumite-gateway/docs/SSOT_INCIDENT_WA_2026-12-04.md` + `DEFECT_LEDGER` D57–D59
 
 ## Pendaftaran aplikasi
 

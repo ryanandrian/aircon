@@ -595,6 +595,23 @@ Setiap temuan dari `docs/GAP_ANALYSIS_NOTIFIKASI_SAAS_AIRCON.md` dipetakan ke fa
 
 - 2026-10-29 14:05 — **Audit & koreksi SSOT (temuan pemilik: tracking tidak disiplin).** Diakui eksplisit bahwa tracker stale/kontradiktif: header tertinggal di F1; F2–F6 disebut belum dikerjakan meski sejumlah fitur telah diimplementasikan/live; F4 salah disebut DONE & VALID walau E2E mitra belum; entry alert 10:20 “belum deploy” bertentangan dengan deploy 43d6e17; entry 13:40 “belum deploy” bertentangan dengan release 5a2e30d + verifikasi live 13:55. Header dan status fase diperbaiki berdasarkan bukti, tidak menghapus log historis. Kini: F2 PARTIAL (29 Okt dunning `checked=0`; run sehat bukan bukti milestone event); F3 PARTIAL (UNKNOWN replay, tier UI, alert antrean/no-run belum); F4 IMPLEMENTED & LIVE, E2E mitra pending; F5 PARTIAL (Template Center/versioning/G23 live, test-send allowlist/coverage review belum); F6 PARTIAL (smoke/migrasi/runbook terbukti, E2E berizin dan residual closure pending). G5/G22 status diubah menjadi runtime behavior **belum teruji** karena tiada eligible record pada run terbaru. Commit/source/runtime evidence dirujuk dalam log existing dan commit `43d6e17`, `5a2e30d`, `92dc2f3`; no code changes in this audit.
 
+## 9. Suplemen insiden WA 3–4 Des 2026 (di luar cakupan Okt 2026)
+
+**SSOT gabungan (gateway + Aircon):** `../lumite-gateway/docs/SSOT_INCIDENT_WA_2026-12-04.md` (repo sibling) — **pegangan aktif** untuk insiden ini; rencana Okt di atas tetap historical untuk F0–F6.
+
+| Item | Status | Bukti (2026-12-04) |
+|------|--------|-------------------|
+| Guard paket TRIAL di `gatewaySend` (bukan `gatewaySendAs`) | **DONE & LIVE** | commit `8e7f18c`, release VPS `cea8380` |
+| Undangan staf TRIAL → `wa.me` | **DONE & LIVE** | `masuk-teknisi/actions.ts` |
+| Flusher tenant `planLocked` → SUPPRESSED | **DONE & LIVE** | `message-dispatch-service.ts` |
+| Callback → `applyWaTransition` (putus/sambung) | **DESAIN LIVE** — sesuai F2 | `wa-transition-service.ts`; epoch PT ASE **28**, Jaya **10** (DB) |
+| Notifikasi platform spam / batch flush | **TERBUKA** — **D59** ledger gateway | **22** WA `QUEUED` (16 PT ASE + 6 Jaya); ledakan 3 Des ~18:00 WIB (9 WA ≤17s) |
+| Sesi gateway 4 produksi ready | **DONE & LIVE** | `/health` ready=4 |
+
+**Larangan operasional sampai D59 ditutup:** jangan flush manual `platformDispatch` untuk backlog `wa_disconnected`/`wa_connected` tanpa throttle/coalesce.
+
+- `updatedAt`: 2026-12-04 (WIB) — rekonsiliasi SSOT penuh.
+
 ## 8. Definition of Done
 
 Pekerjaan dianggap tuntas hanya setelah seluruh gates di atas lolos dan bukti disimpan:
