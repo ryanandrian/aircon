@@ -605,7 +605,7 @@ Setiap temuan dari `docs/GAP_ANALYSIS_NOTIFIKASI_SAAS_AIRCON.md` dipetakan ke fa
 | Undangan staf TRIAL → `wa.me` | **DONE & LIVE** | `masuk-teknisi/actions.ts` |
 | Flusher tenant `planLocked` → SUPPRESSED | **DONE & LIVE** | `message-dispatch-service.ts` |
 | Callback → `applyWaTransition` (putus/sambung) | **DESAIN LIVE** — sesuai F2 | `wa-transition-service.ts`; epoch PT ASE **28**, Jaya **10** (DB) |
-| Notifikasi platform spam / batch flush | **TERBUKA** — **D59** ledger gateway | **22** WA `QUEUED` (16 PT ASE + 6 Jaya); ledakan 3 Des ~18:00 WIB (9 WA ≤17s) |
+| Notifikasi platform spam / batch flush | **DONE & LIVE** — `de22d48` + cron 4 Des | Backlog **26** baris → `SUPPRESSED`; **0** WA sesi `QUEUED`; tes 12/12 D59 |
 | Sesi gateway 4 produksi ready | **DONE & LIVE** | `/health` ready=4 |
 
 **Larangan operasional sampai D59 ditutup:** jangan flush manual `platformDispatch` untuk backlog `wa_disconnected`/`wa_connected` tanpa throttle/coalesce.
